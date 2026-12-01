@@ -33,7 +33,7 @@
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const MAX_PDF_BYTES = 30 * 1024 * 1024;
   const MAX_PDF_PAGES = 500;
-  const PDFJS_VERSION = '4.10.38';
+  const PDFJS_VERSION = '3.11.174';
   const MAX_DOC_CHARS = 5_000_000;
   const MAX_TOTAL_LOCAL_CHARS = 20_000_000;
   const MAX_RESULTS = 100;
@@ -1010,31 +1010,57 @@
       });
   }
 
-  async function loadPdfJs() {
-    if (!pdfJsPromise) {
-      const baseUrl = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build`;
-      const moduleUrl = `${baseUrl}/pdf.min.mjs`;
-      const workerUrl = `${baseUrl}/pdf.worker.min.mjs`;
+ 
+async function loadPdfJs() {
+  if (!pdfJsPromise) {
+    pdfJsPromise = new Promise((resolve, reject) => {
+      // Daha önce yüklenmiş PDF.js varsa tekrar yükleme.
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-      pdfJsPromise = (async () => {
-        const [pdfjsLib, workerResponse] = await Promise.all([
-          import(moduleUrl),
-          fetch(workerUrl)
-        ]);
-        if (!workerResponse.ok) {
-          throw new Error(`PDF worker dosyası indirilemedi (HTTP ${workerResponse.status}).`);
+        resolve(window.pdfjsLib);
+        return;
+      }
+
+      const script = document.createElement('script');
+
+      script.src =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+
+      script.async = true;
+
+      script.onload = () => {
+        if (!window.pdfjsLib) {
+          reject(new Error('PDF.js kütüphanesi yüklenemedi.'));
+          return;
         }
-        const workerCode = await workerResponse.text();
-        const workerBlob = new Blob([workerCode], { type: 'text/javascript' });
-        pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
-        return pdfjsLib;
-      })().catch(error => {
-        pdfJsPromise = null;
-        throw new Error(
-          `PDF okuma kütüphanesi yüklenemedi. İnternet bağlantısını ve tarayıcı uyumluluğunu kontrol edin. Ayrıntı: ${error.message}`
-        );
-      });
-    }
+
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        resolve(window.pdfjsLib);
+      };
+
+      script.onerror = () => {
+        reject(new Error(
+          'PDF.js CDN üzerinden yüklenemedi. İnternet bağlantısını kontrol edin.'
+        ));
+      };
+
+      document.head.appendChild(script);
+    }).catch(error => {
+      pdfJsPromise = null;
+
+      throw new Error(
+        'PDF okuma motoru yüklenemedi: ' + error.message
+      );
+    });
+  }
+
+  return pdfJsPromise;
+}
+
     return pdfJsPromise;
   }
 
